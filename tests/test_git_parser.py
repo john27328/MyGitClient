@@ -398,6 +398,52 @@ def test_parse_unified_diff_tracks_context_and_multiple_hunks() -> None:
     ]
 
 
+def test_parse_unified_diff_keeps_header_like_lines_inside_hunks() -> None:
+    output = (
+        b"diff --git a/data.sql b/data.sql\n"
+        b"index 1111111..2222222 100644\n"
+        b"--- a/data.sql\n"
+        b"+++ b/data.sql\n"
+        b"@@ -1,4 +1,4 @@\n"
+        b" -- keep\n"
+        b"--- 2769-2999 free\n"
+        b"+-- 2772-2999 free\n"
+        b"+++ counter\n"
+        b"-++ counter\n"
+        b"  index \x0c form feed\r\n"
+        b"\\ No newline at end of file\n"
+        b"diff --git a/other.sql b/other.sql\n"
+    )
+
+    diff = parse_unified_diff(output, "data.sql", staged=False)
+
+    assert [line.kind for line in diff.lines] == [
+        "header",
+        "header",
+        "header",
+        "header",
+        "hunk",
+        "context",
+        "deletion",
+        "addition",
+        "addition",
+        "deletion",
+        "context",
+        "metadata",
+        "header",
+    ]
+    assert [(line.old_line, line.new_line) for line in diff.hunks[0].lines[:6]] == [
+        (1, 1),
+        (2, None),
+        (None, 2),
+        (None, 3),
+        (3, None),
+        (4, 4),
+    ]
+    assert diff.lines[10].text == "  index \x0c form feed"
+    assert diff_paths(diff) == frozenset({"data.sql"})
+
+
 def test_parse_binary_and_truncate_large_diff() -> None:
     binary = parse_unified_diff(
         b"diff --git a/image.png b/image.png\nBinary files a/image.png and b/image.png differ\n",

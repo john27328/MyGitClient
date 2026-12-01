@@ -178,9 +178,20 @@ def parse_unified_diff(
     hunk_values: tuple[int, int, int, int, str] | None = None
     old_line: int | None = None
     new_line: int | None = None
+    old_remaining = 0
+    new_remaining = 0
 
-    for text_line in text.splitlines():
-        kind = _diff_line_kind(text_line)
+    for text_line in _diff_text_lines(text):
+        if old_remaining > 0 or new_remaining > 0:
+            # Inside a hunk body the header counts say how many lines follow, so a
+            # deleted "-- comment" (rendered as "--- comment") is not a file header.
+            kind = _hunk_body_line_kind(text_line)
+            if kind in {"deletion", "context"}:
+                old_remaining -= 1
+            if kind in {"addition", "context"}:
+                new_remaining -= 1
+        else:
+            kind = _diff_line_kind(text_line)
         if kind == "hunk":
             if hunk_values is not None:
                 hunks.append(_make_hunk(hunk_values, hunk_lines))
@@ -193,6 +204,8 @@ def parse_unified_diff(
             new_count = int(match.group(4) or "1")
             hunk_values = (old_start, old_count, new_start, new_count, text_line)
             hunk_lines = []
+            old_remaining = old_count
+            new_remaining = new_count
             old_line = old_start
             new_line = new_start
             diff_line = DiffLine(text_line, kind)
@@ -243,6 +256,8 @@ def diff_paths(diff: UnifiedDiff) -> frozenset[str]:
     paths: set[str] = set()
     old_path: str | None = None
     for line in diff.lines:
+        if line.kind != "header":
+            continue
         if line.text.startswith("--- "):
             old_path = _diff_header_path(line.text[4:], "a/")
         elif line.text.startswith("+++ "):
@@ -325,6 +340,24 @@ def _next_line(value: int | None) -> int | None:
 def _make_hunk(values: tuple[int, int, int, int, str], lines: list[DiffLine]) -> DiffHunk:
     old_start, old_count, new_start, new_count, header = values
     return DiffHunk(old_start, old_count, new_start, new_count, header, tuple(lines))
+
+
+def _diff_text_lines(text: str) -> list[str]:
+    """Split diff output on LF only; file content may contain form feeds or lone CRs."""
+    lines = text.split("\n")
+    if lines and not lines[-1]:
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
+
+
+def _hunk_body_line_kind(line: str) -> DiffLineKind:
+    if line.startswith("+"):
+        return "addition"
+    if line.startswith("-"):
+        return "deletion"
+    if line.startswith(" ") or not line:
+        return "context"
+    return "metadata"
 
 
 def _diff_line_kind(line: str) -> DiffLineKind:
