@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QDateTime, QSettings, Qt, QTimer
@@ -154,31 +155,37 @@ def test_review_file_context_menu_opens_and_reveals_the_file(qtbot: QtBot, tmp_p
     assert file_item is not None
     opened: list[object] = []
     revealed: list[object] = []
+    opened_with: list[object] = []
     panel.file_open_requested.connect(opened.append)
+    panel.file_open_with_requested.connect(opened_with.append)
     panel.file_reveal_requested.connect(revealed.append)
     labels: list[str] = []
 
-    def choose(index: int) -> None:
+    def choose(label: str) -> None:
         popup = QApplication.activePopupWidget()
         if not isinstance(popup, QMenu):
             return
         try:
-            labels[:] = [action.text() for action in popup.actions()]
-            for _ in range(index + 1):
-                QTest.keyClick(popup, Qt.Key.Key_Down)
+            labels[:] = [action.text() for action in popup.actions() if action.text()]
+            action = next(action for action in popup.actions() if action.text() == label)
+            popup.setActiveAction(action)
             QTest.keyClick(popup, Qt.Key.Key_Return)
         finally:
             popup.close()
 
     position = panel.files.visualItemRect(file_item).center()
-    QTimer.singleShot(0, lambda: choose(0))
+    QTimer.singleShot(0, lambda: choose("Open"))
     panel.files.customContextMenuRequested.emit(position)
-    QTimer.singleShot(0, lambda: choose(1))
+    if sys.platform == "win32":
+        QTimer.singleShot(0, lambda: choose("Open with…"))
+        panel.files.customContextMenuRequested.emit(position)
+    QTimer.singleShot(0, lambda: choose("Show in File Manager"))
     panel.files.customContextMenuRequested.emit(position)
     panel.files.customContextMenuRequested.emit(panel.files.viewport().rect().bottomRight())
 
-    assert labels == ["Open", "Show in File Manager"]
+    assert labels == ["Open", "Open with…", "Show in File Manager"]
     assert opened == [change]
+    assert opened_with == ([change] if sys.platform == "win32" else [])
     assert revealed == [change]
 
 

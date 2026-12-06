@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -81,29 +82,35 @@ def test_diff_files_offer_a_context_menu(qtbot: QtBot, tmp_path: Path) -> None:
     panel = _panel_with_files(qtbot, settings, files)
     opened: list[object] = []
     revealed: list[object] = []
+    opened_with: list[object] = []
     panel.file_open_requested.connect(opened.append)
+    panel.file_open_with_requested.connect(opened_with.append)
     panel.file_reveal_requested.connect(revealed.append)
     labels: list[str] = []
 
-    def choose(index: int) -> None:
+    def choose(label: str) -> None:
         popup = QApplication.activePopupWidget()
         if not isinstance(popup, QMenu):
             return
         try:
             labels[:] = [action.text() for action in popup.actions() if action.text()]
-            for _ in range(index + 1):
-                QTest.keyClick(popup, Qt.Key.Key_Down)
+            action = next(action for action in popup.actions() if action.text() == label)
+            popup.setActiveAction(action)
             QTest.keyClick(popup, Qt.Key.Key_Return)
         finally:
             popup.close()
 
     second = panel.files.file_items()[1]
     position = panel.files.visualItemRect(second).center()
-    QTimer.singleShot(0, lambda: choose(0))
+    QTimer.singleShot(0, lambda: choose("Open"))
     panel.files.customContextMenuRequested.emit(position)
-    QTimer.singleShot(0, lambda: choose(1))
+    if sys.platform == "win32":
+        QTimer.singleShot(0, lambda: choose("Open with…"))
+        panel.files.customContextMenuRequested.emit(position)
+    QTimer.singleShot(0, lambda: choose("Show in File Manager"))
     panel.files.customContextMenuRequested.emit(position)
 
-    assert labels == ["Open", "Show in File Manager", "Restore file to"]
+    assert labels == ["Open", "Open with…", "Show in File Manager", "Restore file to"]
     assert opened == [files[1]]
+    assert opened_with == ([files[1]] if sys.platform == "win32" else [])
     assert revealed == [files[1]]

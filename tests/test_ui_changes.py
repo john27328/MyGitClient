@@ -20,9 +20,11 @@ from PySide6.QtWidgets import (
 from pytest import MonkeyPatch
 from pytestqt.qtbot import QtBot
 
+from mygitclient.git.models import CommitFileChange
 from mygitclient.theme import Theme
 from mygitclient.ui.diff_gutter import DiffGutter
 from mygitclient.ui.main_window import MainWindow
+from mygitclient.ui.review_panel import ReviewPanel
 
 
 def test_git_clean_saves_options_and_removes_ignored_files(
@@ -143,6 +145,20 @@ def test_changed_file_can_be_opened_with_the_system_application(
             tracked.resolve(),
             repository.resolve(),
         ]
+    detached.clear()
+    open_with_action.trigger()
+    review_panel = window.findChild(ReviewPanel, "reviewPanel")
+    assert review_panel is not None
+    review_panel.file_open_with_requested.emit(CommitFileChange("M", "tracked.txt"))
+    if sys.platform == "win32":
+        chooser = (
+            "rundll32.exe",
+            ["shell32.dll,OpenAs_RunDLL", str(tracked.resolve())],
+            str(repository.resolve()),
+        )
+        assert detached == [chooser, chooser]
+    else:
+        assert detached == []
     window.close()
 
 

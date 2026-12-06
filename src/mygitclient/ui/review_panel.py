@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QDateTime, QPoint, QSettings, QSignalBlocker, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox,
@@ -28,6 +30,7 @@ class ReviewPanel(QWidget):
     file_selected = Signal(object)
     file_review_toggled = Signal(object, bool)
     file_open_requested = Signal(object)
+    file_open_with_requested = Signal(object)
     file_reveal_requested = Signal(object)
     boundary_selected = Signal(object)
 
@@ -249,10 +252,14 @@ class ReviewPanel(QWidget):
         self.files.setCurrentItem(item)
         menu = QMenu(self.files)
         open_action = menu.addAction("Open")
+        open_with_action = menu.addAction("Open with…")
+        open_with_action.setEnabled(sys.platform == "win32")
         reveal_action = menu.addAction("Show in File Manager")
         chosen = menu.exec(self.files.viewport().mapToGlobal(position))
         if chosen is open_action:
             self.file_open_requested.emit(change)
+        elif chosen is open_with_action:
+            self.file_open_with_requested.emit(change)
         elif chosen is reveal_action:
             self.file_reveal_requested.emit(change)
 

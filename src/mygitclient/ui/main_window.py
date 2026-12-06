@@ -290,6 +290,7 @@ class MainWindow(QMainWindow):
         # file_diff_requested below) — it no longer drives the shared DiffView, so
         # file_selected/stash_file_selected/comparison_file_selected go unwired here.
         self._history_panel.file_open_requested.connect(self._open_history_file)
+        self._history_panel.file_open_with_requested.connect(self._open_history_file_with)
         self._history_panel.file_reveal_requested.connect(self._reveal_history_file)
         self._history_panel.file_restore_requested.connect(self._restore_history_file)
         refs_panel = self._history_panel.refs_panel
@@ -332,6 +333,7 @@ class MainWindow(QMainWindow):
         self._diff_study_panel.file_selected.connect(self._history_file_selected)
         self._diff_study_panel.stash_file_selected.connect(self._history_stash_file_selected)
         self._diff_study_panel.file_open_requested.connect(self._open_history_file)
+        self._diff_study_panel.file_open_with_requested.connect(self._open_history_file_with)
         self._diff_study_panel.file_reveal_requested.connect(self._reveal_history_file)
         self._diff_study_panel.file_restore_requested.connect(self._restore_history_file)
 
@@ -422,6 +424,7 @@ class MainWindow(QMainWindow):
         self._workspace_tabs.addTab(self._study_page, "Diff")
         self._workspace_tabs.addTab(self._review_page, "Review")
         self._review_panel.file_open_requested.connect(self._open_history_file)
+        self._review_panel.file_open_with_requested.connect(self._open_history_file_with)
         self._review_panel.file_reveal_requested.connect(self._reveal_history_file)
         self._review_controller = ReviewController(
             self._settings,
@@ -1471,6 +1474,20 @@ class MainWindow(QMainWindow):
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             QMessageBox.warning(self, "Open file", f"Could not open:\n{path}")
+
+    @Slot(object)
+    def _open_history_file_with(self, value: object) -> None:
+        if not isinstance(value, CommitFileChange):
+            return
+        path = self._history_file_path(value)
+        if path is None or not path.exists():
+            QMessageBox.information(
+                self,
+                "Open with",
+                "The file does not exist in the working tree.",
+            )
+            return
+        self._open_path_with(path)
 
     @Slot(object)
     def _reveal_history_file(self, value: object) -> None:
@@ -3598,7 +3615,12 @@ class MainWindow(QMainWindow):
     @Slot()
     def _open_selected_file_with(self) -> None:
         path = self._selected_file_path(self._selected_file())
-        if path is None or not path.exists() or sys.platform != "win32":
+        if path is not None and path.exists():
+            self._open_path_with(path)
+
+    def _open_path_with(self, path: Path) -> None:
+        """Show the Windows "Open with" application chooser for an existing file."""
+        if sys.platform != "win32":
             return
         started, _process_id = QProcess.startDetached(
             "rundll32.exe",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 from typing import cast
 
 from PySide6.QtCore import (
@@ -132,6 +133,7 @@ class HistoryPanel(QWidget):
     checkout_commit_requested = Signal(object)
     stash_file_selected = Signal(object, object)
     file_open_requested = Signal(object)
+    file_open_with_requested = Signal(object)
     file_reveal_requested = Signal(object)
     file_restore_requested = Signal(object, object, bool)
     file_diff_requested = Signal(object)
@@ -819,6 +821,8 @@ class HistoryPanel(QWidget):
         self.files.setCurrentItem(item)
         menu = QMenu(self.files)
         open_action = menu.addAction("Open")
+        open_with_action = menu.addAction("Open with…")
+        open_with_action.setEnabled(sys.platform == "win32")
         reveal_action = menu.addAction("Show in File Manager")
         restore_at = restore_before = None
         commit = self.selected_commit
@@ -830,6 +834,8 @@ class HistoryPanel(QWidget):
         chosen = menu.exec(self.files.viewport().mapToGlobal(position))
         if chosen is open_action:
             self.file_open_requested.emit(change)
+        elif chosen is open_with_action:
+            self.file_open_with_requested.emit(change)
         elif chosen is reveal_action:
             self.file_reveal_requested.emit(change)
         elif chosen is restore_at and commit is not None:
