@@ -166,6 +166,10 @@ class ReviewPanel(QWidget):
     def show_files(self, session: ReviewSession, files: tuple[CommitFileChange, ...]) -> None:
         if self._session != session:
             return
+        if files == self._files and self.files.topLevelItemCount() > 0:
+            # Repository polling repeats the same comparison every few seconds; rebuilding
+            # an unchanged list only interrupts scrolling.
+            return
         self._files = files
         paths = {change.path for change in files}
         self._states = {path: state for path, state in self._states.items() if path in paths}

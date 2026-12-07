@@ -56,6 +56,28 @@ def test_refreshing_review_files_preserves_scroll_position(qtbot: QtBot, tmp_pat
     assert scrollbar.value() == expected
 
 
+def test_repeated_identical_review_files_do_not_rebuild_the_list(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    panel = ReviewPanel()
+    qtbot.addWidget(panel)
+    session = ReviewSession(tmp_path, "refs/heads/topic", "a" * 40, "Start point")
+    changes = (CommitFileChange("M", "src/a.py"), CommitFileChange("A", "src/b.py"))
+    panel.show_sessions((session,))
+    panel.select_session(session)
+    panel.show_files(session, changes)
+    first = panel.files.file_items()
+
+    panel.show_files(session, tuple(changes))
+    assert panel.files.file_items() == first
+
+    changed = (*changes, CommitFileChange("M", "src/c.py"))
+    panel.show_files(session, changed)
+    assert [item.text(0) for item in panel.files.file_items()] == [
+        change.path for change in changed
+    ]
+
+
 def test_review_boundaries_are_shown_with_local_date_and_time(qtbot: QtBot) -> None:
     panel = ReviewPanel()
     qtbot.addWidget(panel)

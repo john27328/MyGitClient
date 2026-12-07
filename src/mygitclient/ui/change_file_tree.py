@@ -75,6 +75,7 @@ class ChangeFileTree(QTreeWidget):
         self.setRootIsDecorated(False)
         self._tree_mode = False
         self._status_icons: dict[tuple[str, str], QIcon] = {}
+        self._folder_icon: tuple[str, QIcon] | None = None
 
     @property
     def tree_mode(self) -> bool:
@@ -170,9 +171,7 @@ class ChangeFileTree(QTreeWidget):
                         folder.setData(0, FOLDER_ROLE, "/".join(key))
                         folder.setFlags(folder.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
                         folder.setToolTip(0, "/".join(key))
-                        folder.setIcon(
-                            0, self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon)
-                        )
+                        folder.setIcon(0, self._folder_standard_icon())
                         if parent is None:
                             self.addTopLevelItem(folder)
                         else:
@@ -245,6 +244,17 @@ class ChangeFileTree(QTreeWidget):
             for item in self._folder_items()
             if not item.isExpanded() and isinstance(path := item.data(0, FOLDER_ROLE), str)
         }
+
+    def _folder_standard_icon(self) -> QIcon:
+        # Looking up the folder icon is slow on Windows (tens of milliseconds per call), so
+        # it is fetched once per style rather than for every folder row of every rebuild.
+        style = self.style()
+        cached = self._folder_icon
+        if cached is not None and cached[0] == style.name():
+            return cached[1]
+        icon = style.standardIcon(QStyle.StandardPixmap.SP_DirIcon)
+        self._folder_icon = (style.name(), icon)
+        return icon
 
     def _status_icon(self, letter: str, color: QColor | None) -> QIcon:
         key = (letter, color.name() if color is not None else "")

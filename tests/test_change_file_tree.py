@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QTreeWidgetItem
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QProxyStyle, QStyle, QStyleOption, QTreeWidgetItem, QWidget
 from pytestqt.qtbot import QtBot
 
 from mygitclient.git.models import CommitFileChange
@@ -100,3 +101,33 @@ def test_view_mode_combo_persists_the_choice(qtbot: QtBot, tmp_path: Path) -> No
     restored = FileViewModeCombo(settings, "diff/filesViewMode")
     qtbot.addWidget(restored)
     assert restored.tree_mode
+
+
+class _CountingStyle(QProxyStyle):
+    def __init__(self) -> None:
+        super().__init__("Fusion")
+        self.folder_icon_lookups = 0
+
+    def standardIcon(  # noqa: N802
+        self,
+        standardIcon: QStyle.StandardPixmap,  # noqa: N803
+        option: QStyleOption | None = None,
+        widget: QWidget | None = None,
+    ) -> QIcon:
+        if standardIcon == QStyle.StandardPixmap.SP_DirIcon:
+            self.folder_icon_lookups += 1
+        return super().standardIcon(standardIcon, option, widget)
+
+
+def test_tree_mode_looks_up_the_folder_icon_once(qtbot: QtBot) -> None:
+    tree = ChangeFileTree()
+    qtbot.addWidget(tree)
+    style = _CountingStyle()
+    tree.setStyle(style)
+    tree.set_tree_mode(True)
+
+    tree.show_changes(FILES)
+    tree.show_changes(FILES)
+
+    assert style.folder_icon_lookups == 1
+    assert all(not folder.icon(0).isNull() for folder in tree._folder_items())  # pyright: ignore[reportPrivateUsage]
