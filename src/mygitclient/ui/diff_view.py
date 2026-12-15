@@ -86,6 +86,7 @@ class DiffView(QWidget):
     unstage_requested = Signal()
     discard_requested = Signal()
     file_reveal_requested = Signal(str)
+    file_open_with_requested = Signal(str)
 
     def __init__(self, settings: QSettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -356,10 +357,16 @@ class DiffView(QWidget):
         ):
             FileRevealMenu(
                 widget, reveal=self._reveal_file, has_file=self._has_file_to_reveal,
+                open_with=self._open_file_with,
             )
 
     def _has_file_to_reveal(self) -> bool:
         return self.current_diff is not None and bool(self.current_diff.path)
+
+    @Slot()
+    def _open_file_with(self) -> None:
+        if self.current_diff is not None and self.current_diff.path:
+            self.file_open_with_requested.emit(self.current_diff.path)
 
     @Slot()
     def _reveal_file(self) -> None:

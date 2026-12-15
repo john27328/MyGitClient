@@ -29,6 +29,7 @@ class InlineDiffWidget(QPlainTextEdit):
     """
 
     file_reveal_requested = Signal(object)
+    file_open_with_requested = Signal(object)
 
     def __init__(
         self,
@@ -51,7 +52,15 @@ class InlineDiffWidget(QPlainTextEdit):
         self._highlighter = DiffHighlighter(self)
         self._diff: UnifiedDiff | None = None
         self._change = change
-        FileRevealMenu(self, reveal=self._reveal_file, has_file=self._has_file_to_reveal)
+        FileRevealMenu(
+            self, reveal=self._reveal_file, has_file=self._has_file_to_reveal,
+            open_with=self._open_file_with,
+        )
+
+    @Slot()
+    def _open_file_with(self) -> None:
+        if self._change is not None:
+            self.file_open_with_requested.emit(self._change)
 
     def _has_file_to_reveal(self) -> bool:
         return self._change is not None

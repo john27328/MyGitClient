@@ -38,6 +38,7 @@ class ConflictEditor(QWidget):
     mergetool_requested = Signal()
     binary_choice_requested = Signal(str)
     file_reveal_requested = Signal(object)
+    file_open_with_requested = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -168,10 +169,16 @@ class ConflictEditor(QWidget):
         ):
             FileRevealMenu(
                 widget, reveal=self._reveal_file, has_file=self._has_file_to_reveal,
+                open_with=self._open_file_with,
             )
 
     def _has_file_to_reveal(self) -> bool:
         return self._path is not None
+
+    @Slot()
+    def _open_file_with(self) -> None:
+        if self._path is not None:
+            self.file_open_with_requested.emit(self._path)
 
     @Slot()
     def _reveal_file(self) -> None:

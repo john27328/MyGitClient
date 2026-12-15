@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import sys
-
 from PySide6.QtCore import (
     QByteArray,
     QDateTime,
@@ -32,6 +30,7 @@ from mygitclient.git.models import (
     StashInfo,
 )
 from mygitclient.ui.change_file_tree import ChangeFileTree, FileViewModeCombo, file_view_mode_row
+from mygitclient.ui.file_reveal_menu import add_open_with_action
 
 _CONTEXT_LABEL_STYLE = (
     "QLabel { padding: 4px 6px; background: palette(alternate-base); "
@@ -272,8 +271,7 @@ class DiffStudyPanel(QWidget):
         self.files.setCurrentItem(item)
         menu = QMenu(self.files)
         open_action = menu.addAction("Open")
-        open_with_action = menu.addAction("Open with…")
-        open_with_action.setEnabled(sys.platform == "win32")
+        open_with_action = add_open_with_action(menu)
         reveal_action = menu.addAction("Show in File Manager")
         restore_at = restore_before = None
         commit = self.selected_commit if self._selected_stash is None else None

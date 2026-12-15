@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import sys
 from typing import cast
 
 from PySide6.QtCore import (
@@ -49,6 +48,7 @@ from mygitclient.git.models import (
     UnifiedDiff,
 )
 from mygitclient.ui.commit_graph import GRAPH_ROLE, CommitGraphDelegate, CommitGraphRow
+from mygitclient.ui.file_reveal_menu import add_open_with_action
 from mygitclient.ui.inline_diff import InlineDiffWidget
 from mygitclient.ui.refs_panel import RefsPanel
 
@@ -459,6 +459,7 @@ class HistoryPanel(QWidget):
         child.setFirstColumnSpanned(True)
         widget = InlineDiffWidget(self._settings, change=change)
         widget.file_reveal_requested.connect(self.file_reveal_requested)
+        widget.file_open_with_requested.connect(self.file_open_with_requested)
         widget.set_placeholder(f"Loading diff for {change.path}…")
         self.files.setItemWidget(child, 0, widget)
         self._size_inline_row(item, widget)
@@ -821,8 +822,7 @@ class HistoryPanel(QWidget):
         self.files.setCurrentItem(item)
         menu = QMenu(self.files)
         open_action = menu.addAction("Open")
-        open_with_action = menu.addAction("Open with…")
-        open_with_action.setEnabled(sys.platform == "win32")
+        open_with_action = add_open_with_action(menu)
         reveal_action = menu.addAction("Show in File Manager")
         restore_at = restore_before = None
         commit = self.selected_commit

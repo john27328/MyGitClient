@@ -391,11 +391,13 @@ class MainWindow(QMainWindow):
         for view in (self._diff_view, self._review_diff_view, self._study_diff_view):
             view.set_context_lines(self._diff_context_lines)
             view.file_reveal_requested.connect(self._reveal_relative_file)
+            view.file_open_with_requested.connect(self._open_relative_file_with)
         self._conflict_editor = ConflictEditor()
         self._conflict_editor.save_requested.connect(self._save_conflict_result)
         self._conflict_editor.mergetool_requested.connect(self._launch_mergetool)
         self._conflict_editor.binary_choice_requested.connect(self._use_selected_conflict_side)
         self._conflict_editor.file_reveal_requested.connect(self._reveal_file_path)
+        self._conflict_editor.file_open_with_requested.connect(self._open_file_path_with)
         self._diff_container = QStackedWidget()
         self._diff_container.setObjectName("diffContainer")
         self._diff_container.addWidget(self._diff_view)
@@ -1476,26 +1478,23 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Open file", f"Could not open:\n{path}")
 
     @Slot(object)
-    def _open_history_file_with(self, value: object) -> None:
-        if not isinstance(value, CommitFileChange):
-            return
-        path = self._history_file_path(value)
-        if path is None or not path.exists():
-            QMessageBox.information(
-                self,
-                "Open with",
-                "The file does not exist in the working tree.",
-            )
-            return
-        self._open_path_with(path)
-
-    @Slot(object)
     def _reveal_history_file(self, value: object) -> None:
         if not isinstance(value, CommitFileChange):
             return
         path = self._history_file_path(value)
         if path is not None:
             self._reveal_file_path(path)
+
+    @Slot(object)
+    def _open_history_file_with(self, value: object) -> None:
+        if isinstance(value, CommitFileChange):
+            path = self._history_file_path(value)
+            if path is not None:
+                self._open_file_path_with(path)
+
+    @Slot(str)
+    def _open_relative_file_with(self, path: str) -> None:
+        self._open_history_file_with(CommitFileChange("M", path))
 
     @Slot(str)
     def _reveal_relative_file(self, path: str) -> None:
@@ -2477,7 +2476,7 @@ class MainWindow(QMainWindow):
             detail = tracking + (
                 f"Force-delete local branch '{value.name}'?\n\n"
                 "Commits that are not reachable from another branch may become difficult "
-                "to recover. The remote branch will not be deleted."
+                "to recover."
             )
         else:
             detail = (
@@ -2485,13 +2484,37 @@ class MainWindow(QMainWindow):
                 "Git will refuse if the branch contains commits that have not been merged. "
                 "Use Force delete from the branch context menu only if that is intentional."
             )
-        answer = QMessageBox.question(
-            self, "Force delete branch" if force else "Delete branch", detail
-        )
+        title = "Force delete branch" if force else "Delete branch"
+        delete_remote = False
+        if value.upstream and not value.upstream_gone and not value.remote and not value.current:
+            box = QMessageBox(self)
+            box.setObjectName("deleteBranchDialog")
+            box.setWindowTitle(title)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setText(detail)
+            box.setStandardButtons(
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel
+            )
+            box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+            checkbox = QCheckBox(
+                f"Also delete remote branch '{value.upstream}' for all collaborators"
+            )
+            checkbox.setObjectName("deleteRemoteBranchCheckBox")
+            box.setCheckBox(checkbox)
+            answer = box.exec()
+            delete_remote = checkbox.isChecked()
+        else:
+            answer = QMessageBox.question(self, title, detail)
         if answer != QMessageBox.StandardButton.Yes:
             return
         self._history_panel.refs_panel.setEnabled(False)
-        self._git.request_delete_branch(self._repository, value, force=force)
+        if delete_remote:
+            self._status_label.setText(f"Deleting local and remote branch {value.name}…")
+            self._git.request_delete_local_and_remote_branch(
+                self._repository, value, force=force, token=self._resolve_github_token()
+            )
+        else:
+            self._git.request_delete_branch(self._repository, value, force=force)
 
     def _show_linked_repositories(self, repository: Path) -> None:
         self._workspace_discovery.request_linked_repositories(repository)
@@ -3615,12 +3638,18 @@ class MainWindow(QMainWindow):
     @Slot()
     def _open_selected_file_with(self) -> None:
         path = self._selected_file_path(self._selected_file())
-        if path is not None and path.exists():
-            self._open_path_with(path)
+        if path is not None:
+            self._open_file_path_with(path)
 
-    def _open_path_with(self, path: Path) -> None:
-        """Show the Windows "Open with" application chooser for an existing file."""
-        if sys.platform != "win32":
+    @Slot(object)
+    def _open_file_path_with(self, value: object) -> None:
+        if not isinstance(value, Path) or sys.platform != "win32":
+            return
+        path = value
+        if not path.is_file():
+            QMessageBox.information(
+                self, "Open with", "The file does not exist in the working tree."
+            )
             return
         started, _process_id = QProcess.startDetached(
             "rundll32.exe",

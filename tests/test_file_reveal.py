@@ -34,7 +34,10 @@ def test_file_menu_does_not_keep_its_widget_or_controller_alive(qtbot: QtBot) ->
     widget = QPlainTextEdit()
     qtbot.addWidget(widget)
     controller = Controller()
-    menu = FileRevealMenu(widget, reveal=controller.reveal, has_file=controller.has_file)
+    menu = FileRevealMenu(
+        widget, reveal=controller.reveal, has_file=controller.has_file,
+        open_with=controller.reveal,
+    )
     assert menu.parent() is widget
     controller_ref = ref(controller)
     del controller

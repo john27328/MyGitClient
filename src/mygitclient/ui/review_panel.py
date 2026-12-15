@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import sys
-
 from PySide6.QtCore import QDateTime, QPoint, QSettings, QSignalBlocker, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox,
@@ -18,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from mygitclient.git.models import CommitFileChange, CommitSummary
 from mygitclient.ui.change_file_tree import ChangeFileTree, FileViewModeCombo, file_view_mode_row
+from mygitclient.ui.file_reveal_menu import add_open_with_action
 from mygitclient.workspace.reviews import ReviewSession
 
 
@@ -256,8 +255,7 @@ class ReviewPanel(QWidget):
         self.files.setCurrentItem(item)
         menu = QMenu(self.files)
         open_action = menu.addAction("Open")
-        open_with_action = menu.addAction("Open with…")
-        open_with_action.setEnabled(sys.platform == "win32")
+        open_with_action = add_open_with_action(menu)
         reveal_action = menu.addAction("Show in File Manager")
         chosen = menu.exec(self.files.viewport().mapToGlobal(position))
         if chosen is open_action:

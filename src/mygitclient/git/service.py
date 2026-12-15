@@ -177,6 +177,18 @@ class _RemoteRenameWorkflow:
     tracking_branches: tuple[str, ...] = ()
 
 
+@dataclass(slots=True)
+class _BranchDeleteWorkflow:
+    repository: Path
+    branch: BranchInfo
+    force: bool
+    token: str | None
+    step: str = "upstream"
+    remote: str = ""
+    remote_ref: str = ""
+    local_deleted: bool = False
+
+
 class GitService(QObject):
     amend_diff_ready = Signal(object)
     amend_preview_ready = Signal(object)
@@ -228,6 +240,7 @@ class GitService(QObject):
         self._publish_repository_workflows: dict[GitRunner, _PublishRepositoryWorkflow] = {}
         self._reset_to_upstream_workflows: dict[GitRunner, _ResetToUpstreamWorkflow] = {}
         self._remote_rename_workflows: dict[GitRunner, _RemoteRenameWorkflow] = {}
+        self._branch_delete_workflows: dict[GitRunner, _BranchDeleteWorkflow] = {}
         self._history_requests: dict[GitRunner, tuple[Path, int, int, int]] = {}
         self._latest_history_request: dict[Path, int] = {}
         self._review_commit_requests: dict[GitRunner, tuple[Path, str, str, int]] = {}
@@ -783,6 +796,128 @@ class GitService(QObject):
             GitCommand(("branch", flag, branch.name), repository, "delete branch"),
         )
         return runner
+
+    def request_delete_local_and_remote_branch(
+        self, repository: Path, branch: BranchInfo, *, force: bool = False,
+        token: str | None = None,
+    ) -> GitRunner:
+        if branch.remote or branch.current or not branch.upstream or branch.upstream_gone:
+            raise ValueError("Select an inactive local branch with an existing upstream")
+        workflow = _BranchDeleteWorkflow(repository, branch, force, token)
+        return self._run_branch_delete(
+            workflow,
+            (
+                "for-each-ref",
+                "--format=%(refname)%00%(upstream:remotename)%00"
+                "%(upstream:remoteref)%00%(upstream:short)",
+                branch.full_name,
+            ),
+        )
+
+    def _run_branch_delete(
+        self, workflow: _BranchDeleteWorkflow, arguments: tuple[str, ...], *,
+        allow_retry: bool = True,
+    ) -> GitRunner:
+        runner = GitRunner(parent=self)
+        self._runners.add(runner)
+        self._branch_delete_workflows[runner] = workflow
+        if workflow.step == "remote" and allow_retry:
+            self._remember_credential_retry(runner, workflow.token)
+        runner.completed.connect(self._handle_branch_delete)
+        runner.failed_to_start.connect(self._handle_branch_delete_start_error)
+        self._operation_queue.enqueue(
+            runner,
+            GitCommand(
+                arguments, workflow.repository, f"delete local and remote branch: {workflow.step}"
+            ),
+            continuation=workflow.step != "upstream",
+        )
+        return runner
+
+    @Slot(str)
+    def _handle_branch_delete_start_error(self, message: str) -> None:
+        runner = self.sender()
+        if isinstance(runner, GitRunner):
+            workflow = self._branch_delete_workflows.pop(runner, None)
+            if workflow is not None and workflow.local_deleted:
+                self.mutation_ready.emit("branches:deleted")
+                message = (
+                    "The local branch was deleted, but remote deletion could not start. " + message
+                )
+        self._handle_start_error(message)
+
+    @Slot(object)
+    def _handle_branch_delete(self, result: object) -> None:
+        runner = self.sender()
+        if not isinstance(runner, GitRunner):
+            return
+        workflow = self._branch_delete_workflows.pop(runner, None)
+        retry_token = self._credential_retry_tokens.pop(runner, None)
+        self._release_runner(runner)
+        if workflow is None or not isinstance(result, GitResult):
+            self.operation_failed.emit("Git returned an unexpected branch deletion result")
+            return
+        if result.cancelled or not result.succeeded:
+            if workflow.step == "local" and result.succeeded:
+                workflow.local_deleted = True
+            if (
+                not result.cancelled and retry_token is not None
+                and is_credential_failure(result.error_text)
+            ):
+                self._run_branch_delete(
+                    workflow,
+                    self._authenticated_retry_command(result.command, retry_token).arguments,
+                    allow_retry=False,
+                )
+                return
+            if workflow.local_deleted:
+                self.mutation_ready.emit("branches:deleted")
+                detail = "Remote deletion was cancelled." if result.cancelled else result.error_text
+                name = workflow.remote_ref.removeprefix("refs/heads/")
+                self.operation_failed.emit(
+                    "The local branch was deleted. Could not delete remote branch "
+                    f"'{workflow.remote}/{name}': {detail}"
+                )
+            elif result.cancelled:
+                self.operation_cancelled.emit()
+            else:
+                self.operation_failed.emit(result.error_text or "Could not delete branch")
+            return
+        if workflow.step == "upstream":
+            records = (
+                line.split("\0")
+                for line in result.stdout.decode("utf-8", errors="surrogateescape").splitlines()
+            )
+            record = next(
+                (
+                    record for record in records
+                    if len(record) == 4 and record[0] == workflow.branch.full_name
+                ),
+                None,
+            )
+            if (
+                record is None or record[1] in {"", "."}
+                or not record[2].startswith("refs/heads/")
+                or record[3] != workflow.branch.upstream
+            ):
+                self.operation_failed.emit(
+                    "The branch upstream changed or is not a remote branch. Refresh and retry."
+                )
+                return
+            workflow.remote, workflow.remote_ref = record[1:3]
+            workflow.step = "local"
+            self._run_branch_delete(
+                workflow, ("branch", "-D" if workflow.force else "-d", "--", workflow.branch.name)
+            )
+        elif workflow.step == "local":
+            workflow.local_deleted = True
+            workflow.step = "remote"
+            self._run_branch_delete(
+                workflow,
+                ("push", "--progress", "--delete", "--", workflow.remote, workflow.remote_ref),
+            )
+        else:
+            self.mutation_ready.emit("branches:remote-deleted")
 
     def request_delete_remote_branch(self, repository: Path, branch: BranchInfo) -> GitRunner:
         remote, separator, branch_name = branch.name.partition("/")
@@ -2348,6 +2483,7 @@ class GitService(QObject):
         self._runners.clear()
         self._pending_reads.clear()
         self._stash_rename_workflows.clear()
+        self._branch_delete_workflows.clear()
 
     def _release_runner(self, runner: GitRunner) -> None:
         self._runners.discard(runner)
