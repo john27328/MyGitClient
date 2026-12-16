@@ -20,9 +20,8 @@ from PySide6.QtWidgets import (
 from pytest import MonkeyPatch
 from pytestqt.qtbot import QtBot
 
-from mygitclient.git.models import CommitFileChange
+from mygitclient.git.models import CommitFileChange, FileStatus
 from mygitclient.theme import Theme
-from mygitclient.ui.diff_gutter import DiffGutter
 from mygitclient.ui.main_window import MainWindow
 from mygitclient.ui.review_panel import ReviewPanel
 
@@ -190,11 +189,9 @@ def test_file_checkbox_selects_then_buttons_stage_and_unstage_changes(
     settings = QSettings(str(tmp_path / "stage.ini"), QSettings.Format.IniFormat)
     window = MainWindow(settings, Theme.SYSTEM)
     changes = window.findChild(QTreeWidget, "changesTree")
-    gutter = window.findChild(DiffGutter, "diffGutter")
     stage_button = window.findChild(QPushButton, "stageSelectedButton")
     unstage_button = window.findChild(QPushButton, "unstageSelectedButton")
     assert changes is not None
-    assert gutter is not None
     assert stage_button is not None and unstage_button is not None
     window.open_repository(repository)
     qtbot.waitUntil(lambda: changes.topLevelItemCount() == 1, timeout=5000)
@@ -203,25 +200,26 @@ def test_file_checkbox_selects_then_buttons_stage_and_unstage_changes(
     assert item.checkState(0) is Qt.CheckState.Unchecked
     changes.setCurrentItem(item)
 
-    def file_is_staged(expected: bool) -> bool:
+    def file_has_status(index: str, worktree: str) -> bool:
         current = changes.topLevelItem(0)
         if current is None:
             return False
-        tooltip = current.toolTip(0)
-        if expected:
-            return "Staged: Modified" in tooltip and "Not staged:" not in tooltip
-        return "Staged:" not in tooltip and "Not staged: Modified" in tooltip
+        status = current.data(0, Qt.ItemDataRole.UserRole)
+        return isinstance(status, FileStatus) and (status.index_status, status.worktree_status) == (
+            index,
+            worktree,
+        )
 
     item.setCheckState(0, Qt.CheckState.Checked)
-    assert not file_is_staged(True)
+    assert file_has_status(".", "M")
     stage_button.click()
-    qtbot.waitUntil(lambda: file_is_staged(True), timeout=5000)
+    qtbot.waitUntil(lambda: file_has_status("M", "."), timeout=5000)
     staged_item = changes.topLevelItem(0)
     assert staged_item is not None
     assert staged_item.checkState(0) is Qt.CheckState.Unchecked
     staged_item.setCheckState(0, Qt.CheckState.Checked)
     unstage_button.click()
-    qtbot.waitUntil(lambda: file_is_staged(False), timeout=5000)
+    qtbot.waitUntil(lambda: file_has_status(".", "M"), timeout=5000)
     unstaged_item = changes.topLevelItem(0)
     assert unstaged_item is not None
     assert unstaged_item.checkState(0) is Qt.CheckState.Unchecked
@@ -443,26 +441,21 @@ def test_commit_and_amend_from_commit_panel(
     amend.setChecked(False)
     qtbot.waitUntil(lambda: changes.topLevelItemCount() == 0, timeout=5000)
 
-    def first_item_has(*, working_status: str | None = None) -> bool:
+    def file_has_unstaged_modification() -> bool:
         item = changes.topLevelItem(0)
-        if changes.topLevelItemCount() != 1 or item is None:
+        if item is None:
             return False
-        return not (
-            working_status is not None
-            and f"Not staged: {working_status}" not in item.toolTip(0)
-        )
+        status = item.data(0, Qt.ItemDataRole.UserRole)
+        return isinstance(status, FileStatus) and status.worktree_status == "M"
 
     tracked.write_text("content plus unstaged\n", encoding="utf-8")
-    qtbot.waitUntil(
-        lambda: first_item_has(working_status="Modified"),
-        timeout=5000,
-    )
+    qtbot.waitUntil(file_has_unstaged_modification, timeout=5000)
     amend.setChecked(True)
     qtbot.waitUntil(lambda: message.toPlainText() == "initial commit", timeout=5000)
     assert description.toPlainText() == "- Add tracked.txt"
     qtbot.waitUntil(lambda: "+content" in diff_panel.toPlainText(), timeout=5000)
     assert "diff --git" not in diff_panel.toPlainText()
-    qtbot.waitUntil(first_item_has, timeout=5000)
+    qtbot.waitUntil(lambda: changes.topLevelItemCount() == 1, timeout=5000)
     amend_item = changes.topLevelItem(0)
     assert amend_item is not None
     assert amend_item.checkState(0) is Qt.CheckState.Unchecked

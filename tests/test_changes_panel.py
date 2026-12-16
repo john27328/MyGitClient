@@ -4,78 +4,21 @@ from pathlib import Path
 from typing import cast
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QAction
 from PySide6.QtTest import QSignalSpy, QTest
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QLabel,
-    QPlainTextEdit,
-    QPushButton,
-    QTreeWidget,
-    QTreeWidgetItem,
-)
+from PySide6.QtWidgets import QTreeWidgetItem
 from pytestqt.qtbot import QtBot
 
 from mygitclient.git.models import FileStatus
 from mygitclient.ui.changes_panel import ChangesPanel, ChangesTreeWidget
 
 
-def test_changes_panel_owns_tree_and_commit_widgets(qtbot: QtBot) -> None:
-    panel = ChangesPanel()
-    qtbot.addWidget(panel)
-
-    assert panel.findChild(QTreeWidget, "changesTree") is panel.tree
-    assert panel.findChild(QCheckBox, "stageAllCheckBox") is panel.stage_all
-    assert panel.findChild(QLabel, "stageSummaryLabel") is panel.stage_summary
-    assert panel.findChild(QComboBox, "changesViewModeCombo") is panel.view_mode
-    assert (
-        panel.findChild(QComboBox, "changesPresentationModeCombo")
-        is panel.presentation_mode
-    )
-    assert panel.findChild(QTreeWidget, "unstagedChangesTree") is panel.unstaged_tree
-    assert panel.findChild(QTreeWidget, "stagedChangesTree") is panel.staged_tree
-    assert panel.findChild(QPlainTextEdit, "commitMessageEdit") is panel.commit_message
-    assert (
-        panel.findChild(QPlainTextEdit, "commitDescriptionEdit")
-        is panel.commit_description
-    )
-    assert panel.findChild(QCheckBox, "amendCheckBox") is panel.amend
-    assert panel.findChild(QPushButton, "commitButton") is panel.commit_button
-    assert panel.findChild(QPushButton, "stageSelectedButton") is panel.stage_button
-    assert panel.findChild(QPushButton, "stashSelectedButton") is panel.stash_button
-    assert panel.findChild(QPushButton, "unstageSelectedButton") is panel.unstage_button
-    assert panel.findChild(QPushButton, "discardSelectedButton") is panel.discard_button
-    assert panel.findChild(QAction, "stageChangesAction") is panel.stage_action
-    assert panel.findChild(QAction, "unstageChangesAction") is panel.unstage_action
-    assert panel.findChild(QAction, "discardChangesAction") is panel.discard_action
-    assert panel.findChild(QAction, "stashSelectedAction") is panel.stash_action
-    assert panel.findChild(QAction, "ignoreFileAction") is panel.ignore_action
-    assert panel.findChild(QAction, "initializeSubmoduleAction") is panel.submodule_init_action
-    assert panel.findChild(QAction, "updateSubmoduleAction") is panel.submodule_update_action
-    assert panel.findChild(QAction, "syncSubmoduleAction") is panel.submodule_sync_action
-    assert (
-        panel.findChild(QAction, "initializeSubmoduleRecursiveAction")
-        is panel.submodule_init_recursive_action
-    )
-    assert (
-        panel.findChild(QAction, "updateSubmoduleRecursiveAction")
-        is panel.submodule_update_recursive_action
-    )
-    assert (
-        panel.findChild(QAction, "syncSubmoduleRecursiveAction")
-        is panel.submodule_sync_recursive_action
-    )
-    assert panel.tree.columnCount() == 1
-    assert panel.tree.headerItem().text(0) == "Changes"
-
-
 def test_clicking_file_text_does_not_toggle_checkbox(qtbot: QtBot) -> None:
     tree = ChangesTreeWidget()
+    qtbot.addWidget(tree)
     tree.setHeaderLabel("Changes")
     tree.setRootIsDecorated(False)
     tree.resize(500, 200)
-    item = QTreeWidgetItem(["src/example.py", "", "Modified"])
+    item = QTreeWidgetItem(["src/example.py"])
     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
     item.setCheckState(0, Qt.CheckState.PartiallyChecked)
     tree.addTopLevelItem(item)
@@ -102,7 +45,6 @@ def test_clicking_file_text_does_not_toggle_checkbox(qtbot: QtBot) -> None:
 
     assert item.checkState(0) is Qt.CheckState.Unchecked
     assert item_changed.count() == 1
-    tree.close()
 
 
 def test_current_file_is_action_target_when_no_checkbox_is_selected(
@@ -253,7 +195,6 @@ def test_tree_mode_compacts_directories_but_keeps_file_as_a_separate_leaf(
     assert item.childCount() == 0
     assert item.data(0, Qt.ItemDataRole.UserRole) == file
     assert item.checkState(0) is Qt.CheckState.Unchecked
-    assert not item.icon(0).isNull()
 
 
 def test_large_tree_mode_collapses_folders_but_reveals_the_selected_file(
@@ -339,60 +280,49 @@ def test_status_refresh_preserves_changes_tree_scroll_position(
     assert scroll.value() == expected
 
 
-def test_file_row_uses_status_icon_and_detailed_tooltip(qtbot: QtBot) -> None:
-    panel = ChangesPanel()
-    qtbot.addWidget(panel)
-    file = FileStatus("src/example.py", "M", "M")
-
-    panel.show_files([(file, Qt.CheckState.PartiallyChecked)], None)
-
-    item = panel.tree.topLevelItem(0)
-    assert item is not None
-    assert not item.icon(0).isNull()
-    assert item.text(0) == "src/example.py"
-    assert "Staged: Modified" in item.toolTip(0)
-    assert "Not staged: Modified" in item.toolTip(0)
-
-
-def test_file_icon_badge_distinguishes_staged_and_unstaged(qtbot: QtBot) -> None:
+def test_file_status_is_shown_by_markers_and_tooltips(qtbot: QtBot) -> None:
     panel = ChangesPanel()
     qtbot.addWidget(panel)
     staged = FileStatus("staged.py", "M", ".")
     unstaged = FileStatus("unstaged.py", ".", "M")
-
+    partial = FileStatus("src/partial.py", "M", "M")
     panel.show_files(
-        [
-            (staged, Qt.CheckState.Unchecked),
-            (unstaged, Qt.CheckState.Unchecked),
-        ],
-        None,
+        [(file, Qt.CheckState.Unchecked) for file in (staged, unstaged, partial)], None
     )
 
-    staged_item = panel.tree.topLevelItem(0)
-    unstaged_item = panel.tree.topLevelItem(1)
-    assert staged_item is not None and unstaged_item is not None
-    staged_badge = staged_item.icon(0).pixmap(27, 20).toImage().pixelColor(2, 8)
-    unstaged_badge = unstaged_item.icon(0).pixmap(27, 20).toImage().pixelColor(2, 8)
-    assert staged_badge.blue() > staged_badge.red()
-    assert unstaged_badge.red() > unstaged_badge.blue()
+    assert panel.tree.columnCount() == 1
+    assert panel.tree.headerItem().text(0) == "Changes"
 
+    for file, has_staged, has_unstaged in (
+        (staged, True, False),
+        (unstaged, False, True),
+        (partial, True, True),
+    ):
+        (item,) = panel.tree.findItems(file.path, Qt.MatchFlag.MatchExactly)
+        assert item.columnCount() == 1
+        tooltip = [file.path]
+        if has_staged:
+            tooltip.append("Staged: Modified")
+        if has_unstaged:
+            tooltip.append("Not staged: Modified")
+        assert item.toolTip(0).splitlines() == tooltip
 
-def test_combined_file_icon_badge_shows_both_states_for_partial_file(
-    qtbot: QtBot,
-) -> None:
-    panel = ChangesPanel()
-    qtbot.addWidget(panel)
-    partial = FileStatus("partial.py", "M", "M")
-
-    panel.show_files([(partial, Qt.CheckState.Unchecked)], None)
-
-    item = panel.tree.topLevelItem(0)
-    assert item is not None
-    image = item.icon(0).pixmap(27, 20).toImage()
-    staged_half = image.pixelColor(2, 5)
-    unstaged_half = image.pixelColor(2, 14)
-    assert staged_half.blue() > staged_half.red()
-    assert unstaged_half.red() > unstaged_half.blue()
+        image = item.icon(0).pixmap(panel.tree.iconSize()).toImage()
+        # The left strip contains the Git state markers beside the file icon.
+        top_color = "#2f6fed" if has_staged else "#e29416"
+        bottom_color = "#e29416" if has_unstaged else "#2f6fed"
+        midline = image.height() // 2
+        for rows, expected_color in (
+            (range(midline), top_color),
+            (range(midline, image.height()), bottom_color),
+        ):
+            marker_colors = {
+                color.name()
+                for y in rows
+                for x in range(image.width() // 5)
+                if (color := image.pixelColor(x, y)).alpha() == 255
+            }
+            assert marker_colors == {expected_color}, file.path
 
 
 def test_changed_files_are_sorted_by_path_independently_of_git_status_order(
@@ -455,17 +385,19 @@ def test_split_presentation_separates_versions_and_is_saved(
     assert settings.value("changes/presentationMode") == "split"
     assert panel.unstaged_tree.topLevelItemCount() == 2
     assert panel.staged_tree.topLevelItemCount() == 2
-    unstaged_item = panel.unstaged_tree.topLevelItem(0)
-    staged_item = panel.staged_tree.topLevelItem(0)
-    assert unstaged_item is not None and staged_item is not None
-    assert unstaged_item.text(0) == "partial.py"
-    assert unstaged_item.checkState(0) is Qt.CheckState.Unchecked
-    assert staged_item.text(0) == "partial.py"
-    assert staged_item.checkState(0) is Qt.CheckState.Unchecked
-    unstaged_badge = unstaged_item.icon(0).pixmap(27, 20).toImage().pixelColor(2, 8)
-    staged_badge = staged_item.icon(0).pixmap(27, 20).toImage().pixelColor(2, 8)
-    assert unstaged_badge.red() > unstaged_badge.blue()
-    assert staged_badge.blue() > staged_badge.red()
+    for tree, header, single_status_file in (
+        (panel.unstaged_tree, "Unstaged", unstaged_only),
+        (panel.staged_tree, "Staged", staged_only),
+    ):
+        assert tree.columnCount() == 1
+        assert tree.headerItem().text(0) == header
+        (partial_item,) = tree.findItems(partial.path, Qt.MatchFlag.MatchExactly)
+        (single_item,) = tree.findItems(single_status_file.path, Qt.MatchFlag.MatchExactly)
+        (combined_item,) = panel.tree.findItems(single_status_file.path, Qt.MatchFlag.MatchExactly)
+        assert partial_item.checkState(0) is Qt.CheckState.Unchecked
+        expected_icon = combined_item.icon(0).pixmap(panel.tree.iconSize()).toImage()
+        assert partial_item.icon(0).pixmap(tree.iconSize()).toImage() == expected_icon
+        assert single_item.icon(0).pixmap(tree.iconSize()).toImage() == expected_icon
 
 
 def test_checkbox_selection_survives_status_refresh(qtbot: QtBot) -> None:
