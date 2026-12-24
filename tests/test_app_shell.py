@@ -2,7 +2,7 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QMenu, QToolBar
+from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar
 from pytest import MonkeyPatch
 from pytestqt.qtbot import QtBot
 
@@ -257,12 +257,19 @@ def test_home_owns_global_menus_without_open_repository(
     shell.close()
 
 
-def test_repository_toolbar_remains_visible_in_session_tab(
+def test_repository_toolbar_stays_visible_with_previously_hidden_state(
     qtbot: QtBot, tmp_path: Path
 ) -> None:
     repository = tmp_path / "repository"
     _make_repository(repository)
     settings = QSettings(str(tmp_path / "toolbar.ini"), QSettings.Format.IniFormat)
+    old_window = QMainWindow()
+    old_toolbar = QToolBar("Repository", old_window)
+    old_toolbar.setObjectName("repositoryToolbar")
+    old_window.addToolBar(old_toolbar)
+    old_toolbar.hide()
+    settings.setValue("window/state", old_window.saveState())
+
     shell = AppShell(settings, Theme.SYSTEM)
     qtbot.addWidget(shell)
     shell.show()
@@ -273,6 +280,7 @@ def test_repository_toolbar_remains_visible_in_session_tab(
     toolbar = session.findChild(QToolBar, "repositoryToolbar")
     assert toolbar is not None
     assert toolbar.isVisibleTo(session)
+    assert session.controller.createPopupMenu() is None
     shell.close()
 
 

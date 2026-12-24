@@ -161,6 +161,7 @@ class MainWindow(QMainWindow):
         self._repository_activation = 0
         self._open_repositories: list[Path] = []
         self._repository_status: RepositoryStatus | None = None
+        self._displayed_branch_name: str | None = None
         self._github_repository = ""
         self._github_repository_uses_https = False
         self._submodule_paths: dict[Path, str] = {}
@@ -213,6 +214,9 @@ class MainWindow(QMainWindow):
     @property
     def repository(self) -> Path | None:
         return self._repository
+
+    def createPopupMenu(self) -> QMenu | None:  # noqa: N802
+        return None
 
     def _build_ui(self) -> None:
         self._repositories_panel = RepositoriesPanel()
@@ -565,14 +569,16 @@ class MainWindow(QMainWindow):
         file_menu.addAction(exit_action)
 
         toolbar = QToolBar("Repository", self)
+        self._repository_toolbar = toolbar
         toolbar.setObjectName("repositoryToolbar")
         toolbar.setMovable(False)
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._current_branch_label = QLabel("Branch: —")
-        self._current_branch_label.setObjectName("currentBranchLabel")
-        self._current_branch_label.setToolTip("Current branch")
-        self._current_branch_label.setMaximumWidth(360)
-        toolbar.addWidget(self._current_branch_label)
+        self._current_branch_button = QToolButton()
+        self._current_branch_button.setObjectName("currentBranchLabel")
+        self._current_branch_button.setAutoRaise(True)
+        self._current_branch_button.clicked.connect(self._copy_current_branch)
+        self._update_current_branch_button(None)
+        toolbar.addWidget(self._current_branch_button)
         self._repository_switcher = self._repositories_panel.switcher
         refresh_action = QAction(load_icon("refresh.svg"), "Refresh", self)
         refresh_action.setObjectName("refreshAction")
@@ -919,6 +925,7 @@ class MainWindow(QMainWindow):
             self._populate_repository_switcher()
         self._repository = repository
         self._repository_status = None
+        self._update_current_branch_button(None)
         self._github_repository = ""
         self._update_github_actions()
         self._repository_operation = None
@@ -2754,7 +2761,7 @@ class MainWindow(QMainWindow):
         self._push_action.setIcon(
             load_icon("force-push.svg" if push_requires_rewrite(status) else "push.svg")
         )
-        self._update_current_branch_label(status)
+        self._update_current_branch_button(status)
         if status is None or status.branch.head is None:
             self._push_action.setToolTip("No checked-out branch to push")
             return
@@ -2777,27 +2784,35 @@ class MainWindow(QMainWindow):
             f"{branch.behind} commit(s) available from {branch.upstream or 'upstream'}"
         )
 
-    def _update_current_branch_label(self, status: RepositoryStatus | None) -> None:
-        if status is None or status.branch.head is None:
-            self._current_branch_label.setText("Branch: —")
-            self._current_branch_label.setToolTip("No branch is currently checked out")
+    def _update_current_branch_button(self, status: RepositoryStatus | None) -> None:
+        button = self._current_branch_button
+        branch = status.branch if status is not None else None
+        self._displayed_branch_name = branch.head if branch is not None else None
+        has_branch = self._displayed_branch_name is not None
+        button.setEnabled(has_branch)
+        button.setCursor(
+            Qt.CursorShape.PointingHandCursor if has_branch else Qt.CursorShape.ArrowCursor
+        )
+        if branch is None or branch.head is None:
+            button.setText("Branch: —")
+            button.setToolTip("No branch is currently checked out")
             return
-        branch = status.branch
         changes = ""
         if branch.ahead:
             changes += f" ↑{branch.ahead}"
         if branch.behind:
             changes += f" ↓{branch.behind}"
         text = f"Branch: {branch.head}{changes}"
-        self._current_branch_label.setText(
-            self._current_branch_label.fontMetrics().elidedText(
-                text,
-                Qt.TextElideMode.ElideRight,
-                self._current_branch_label.maximumWidth(),
-            )
-        )
+        elided = button.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 360)
+        button.setText(elided.replace("&", "&&"))
         upstream = f"\nTracking: {branch.upstream}" if branch.upstream else "\nNo upstream"
-        self._current_branch_label.setToolTip(f"Current branch: {branch.head}{upstream}")
+        button.setToolTip(f"Current branch: {branch.head}{upstream}\nClick to copy branch name")
+
+    @Slot()
+    def _copy_current_branch(self) -> None:
+        if self._displayed_branch_name is not None:
+            QApplication.clipboard().setText(self._displayed_branch_name)
+            self.statusBar().showMessage("Branch name copied", 3000)
 
     @Slot()
     def _fetch_repository(self) -> None:
@@ -4280,6 +4295,7 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geometry)
         if isinstance(state, QByteArray):
             self.restoreState(state)
+        self._repository_toolbar.show()
 
     def _restore_workspace_splitter_sizes(self) -> None:
         value: object = self._settings.value("window/workspaceSplitterSizes")

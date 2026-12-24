@@ -114,7 +114,7 @@ def test_main_window_is_created(qapp: QApplication) -> None:
     reset_to_upstream = window.findChild(QAction, "resetToUpstreamAction")
     discard_all = window.findChild(QAction, "discardAllChangesAction")
     clean_untracked = window.findChild(QAction, "cleanUntrackedAction")
-    current_branch = window.findChild(QLabel, "currentBranchLabel")
+    current_branch = window.findChild(QToolButton, "currentBranchLabel")
     push_submodules = window.findChild(QAction, "pushSubmodulesAction")
     font_sizes = window.findChild(QAction, "fontSizesAction")
     assert toolbar is not None
@@ -188,6 +188,32 @@ def test_main_window_is_created(qapp: QApplication) -> None:
     assert not refresh_action.icon().isNull()
 
     window.close()
+
+
+def test_current_branch_button_copies_the_full_branch_name(
+    qapp: QApplication, qtbot: QtBot, tmp_path: Path
+) -> None:
+    settings = QSettings(str(tmp_path / "copy-branch.ini"), QSettings.Format.IniFormat)
+    window = _TestMainWindow(settings, Theme.SYSTEM)
+    qtbot.addWidget(window)
+    window.show()
+    button = window.findChild(QToolButton, "currentBranchLabel")
+    assert button is not None
+    assert not button.isEnabled()
+
+    name = "feature/" + "long-branch-name-" * 8 + "end"
+    window.show_sync_status(
+        RepositoryStatus(branch=BranchStatus(head=name, upstream=f"origin/{name}", ahead=2))
+    )
+    assert name not in button.text()
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert qapp.clipboard().text() == name
+    assert window.statusBar().currentMessage() == "Branch name copied"
+
+    window.show_sync_status(RepositoryStatus(branch=BranchStatus()))
+    assert not button.isEnabled()
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert qapp.clipboard().text() == name
 
 
 @mark.parametrize("window_type", [MainWindow, AppShell])
